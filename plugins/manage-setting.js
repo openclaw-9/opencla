@@ -90,7 +90,7 @@ async (conn, mek, m, { from, reply, isCreator, args, prefix, updateUserConfig, u
 cmd({
     pattern: "antistatus",
     alias: ["anti-status"],
-    desc: "Toggle Anti Status protection\n\n*Options:*\n• on - Enable Anti Status (warn + delete)\n• off - Disable Anti Status\n• warn - Only warn users\n• delete - Only delete messages",
+    desc: "Toggle Anti Status protection (group status mention)\n\n*Options:*\n• on - Delete status + remove sender from group\n• off - Disable Anti Status\n• warn - Delete status + warn (2 warnings = remove)\n• delete - Only delete status",
     category: "settings",
     react: "🚫",
     filename: __filename
@@ -101,7 +101,7 @@ async (conn, mek, m, { from, reply, isCreator, args, updateUserConfig, userConfi
     }
 
     if (!args[0]) {
-        return reply(`📌 *Usᴀɢᴇ:* antistatus on/off/warn/delete\n*Cᴜʀʀᴇɴᴛ:* ${userConfig.ANTI_STATUS === 'true' ? 'on' : userConfig.ANTI_STATUS === 'false' ? 'off' : userConfig.ANTI_STATUS || 'off'}\n\n*Oᴘᴛɪᴏɴs:*\n• on - Warn + delete Status\n• off - Disable Anti Status\n• warn - Only warn users\n• delete - Only delete messages`);
+        return reply(`📌 *Usᴀɢᴇ:* antistatus on/off/warn/delete\n*Cᴜʀʀᴇɴᴛ:* ${userConfig.ANTI_STATUS === 'true' ? 'on' : userConfig.ANTI_STATUS === 'false' ? 'off' : userConfig.ANTI_STATUS || 'off'}\n\n*Oᴘᴛɪᴏɴs:*\n• on - Delete Status + remove sender\n• off - Disable Anti Status\n• warn - Delete + warn (2 warnings = remove)\n• delete - Only delete Status`);
     }
 
     const value = args[0].toLowerCase();
@@ -115,16 +115,16 @@ async (conn, mek, m, { from, reply, isCreator, args, updateUserConfig, userConfi
     
     if (value === "on") {
         configValue = "true";
-        responseMsg = "✅ Anti Status set to ON\n\nUsers sending Status will be warned and messages will be deleted.";
+        responseMsg = "✅ Anti Status set to ON\n\nGroup status mentions will be deleted and the sender removed from the group.";
     } else if (value === "off") {
         configValue = "false";
         responseMsg = "✅ Anti Status set to OFF\n\nNo Status protection active.";
     } else if (value === "warn") {
         configValue = "warn";
-        responseMsg = "✅ Anti Status set to WARN\n\nUsers will receive warnings when sending Status, but messages won't be deleted.";
+        responseMsg = "✅ Anti Status set to WARN\n\nGroup status mentions will be deleted with a warning. On 2 warnings the sender will be removed.";
     } else if (value === "delete") {
         configValue = "delete";
-        responseMsg = "✅ Anti Status set to DELETE\n\nStatus messages will be deleted without warning.";
+        responseMsg = "✅ Anti Status set to DELETE\n\nGroup status mentions will be deleted only, no warning or removal.";
     }
 
     userConfig.ANTI_STATUS = configValue;
@@ -738,7 +738,8 @@ async (conn, mek, m, { from, reply, isCreator, args, updateUserConfig, userConfi
         responseMsg = "✅ *Anti-Link:* DELETE\n\nLink messages will be deleted, no warning or kick.";
     }
 
-    await updateUserConfig(sanitizedNumber, { ANTI_LINK: configValue });
+    userConfig.ANTI_LINK = configValue;
+    await updateUserConfig(sanitizedNumber, userConfig);
     await reply(responseMsg);
 });
 
@@ -984,14 +985,21 @@ async (conn, mek, m, { from, reply, isCreator, args, prefix, updateUserConfig, u
         return reply("*📛 Owner only command.*");
     }
 
-    // Auto-typing permanently disabled by request — always kept off,
-    // "on" is no longer accepted.
-    if (userConfig.AUTO_TYPING !== 'false') {
-        userConfig.AUTO_TYPING = 'false';
-        await updateUserConfig(sanitizedNumber, userConfig);
+    const value = firstArg(args, "autotyping", "typing").toLowerCase();
+
+    if (!value) {
+        return reply(`📌 *Usage:* .autotyping on/off\n*Current:* ${pretty(userConfig.AUTO_TYPING)}`);
     }
 
-    return reply('❌ *Auto Typing is permanently disabled.*');
+    if (value !== 'on' && value !== 'off') {
+        return reply('❌ *Please use:* on or off');
+    }
+
+    const newValue = value === 'on' ? 'true' : 'false';
+    userConfig.AUTO_TYPING = newValue;
+    await updateUserConfig(sanitizedNumber, userConfig);
+    
+    await reply(`✅ *Auto Typing:* ${pretty(newValue)}\n\nWhen ON: Bot will show typing presence before replying.`);
 });
 
 // ===============================
@@ -1398,6 +1406,44 @@ async (conn, mek, m, { from, reply, isCreator, args, prefix, updateUserConfig, u
     await reply(`✅ *Owner emojis set:*\n${emojis.join(', ')}`);
 });
 
+
+// ===============================
+// STATUS LIKE EMOJI COMMAND
+// ===============================
+cmd({
+    pattern: "statuslikeemoji",
+    alias: spaceTolerantAliases("statuslikeemoji", ["likeemoji", "statusemoji"]),
+    desc: "Set emojis used for auto status like",
+    category: "settings",
+    react: "💚",
+    filename: __filename
+},
+async (conn, mek, m, { from, reply, isCreator, args, prefix, updateUserConfig, userConfig, sanitizedNumber }) => {
+    if (!isCreator) {
+        return reply("*📛 Owner only command.*");
+    }
+
+    const input = joinArgs(args, "statuslikeemoji", "likeemoji", "statusemoji");
+
+    if (!input) {
+        const currentEmojis = (Array.isArray(userConfig.AUTO_LIKE_EMOJI) && userConfig.AUTO_LIKE_EMOJI.length > 0)
+            ? userConfig.AUTO_LIKE_EMOJI
+            : ['❤️', '👍', '😮', '🔥', '😍'];
+        return reply(`📌 *Usage:* .statuslikeemoji ❤️,👍,🔥\n*Current:* ${currentEmojis.join(', ')}\n\n*Note:* .statuslike on hona bhi zaroori hai.`);
+    }
+
+    const emojis = input.split(',').map(e => e.trim()).filter(e => e);
+
+    if (emojis.length === 0) {
+        return reply('❌ *Invalid format! Please separate all emojis with commas*\n*Example:* .statuslikeemoji ❤️,👍,🔥');
+    }
+
+    userConfig.AUTO_LIKE_EMOJI = emojis;
+    await updateUserConfig(sanitizedNumber, userConfig);
+    
+    await reply(`✅ *Status like emojis set:*\n${emojis.join(', ')}`);
+});
+
 // ===============================
 // SETTINGS COMMAND
 // ===============================
@@ -1432,13 +1478,16 @@ async (conn, mek, m, { from, reply, isCreator, prefix, userConfig }) => {
 │ › antidelete on/off
 │ › anticall on/off
 │ › anticallmsg <message>
+│ › antistatus on/warn/delete/off
 │
 │ 📁 *Auto Features*
 │ › autoread on/off
 │ › recording on/off
 │ › statusview on/off
 │ › statuslike on/off
+│ › statuslikeemoji ❤️,👍,🔥
 │ › autoreact on/off
+│ › autotyping on/off
 │ › online on/off
 │
 │ 📁 *Users*
@@ -1469,6 +1518,8 @@ async (conn, mek, m, { from, reply, isCreator, prefix, userConfig }) => {
 │ › Anti-Link: ${userConfig.ANTI_LINK || 'off'}
 │ › Anti-Delete: ${pretty(userConfig.ANTI_DELETE)}
 │ › Anti-Call: ${pretty(userConfig.ANTI_CALL)}
+│ › Anti-Status: ${userConfig.ANTI_STATUS === 'true' ? 'on' : userConfig.ANTI_STATUS === 'false' ? 'off' : userConfig.ANTI_STATUS || 'off'}
+│ › Status Like: ${pretty(userConfig.AUTO_LIKE_STATUS)}
 │ › Auto-Read: ${pretty(userConfig.READ_MESSAGE)}
 │ › Auto-React: ${pretty(userConfig.AUTO_REACT)}
 │ › Auto-Typing: ${pretty(userConfig.AUTO_TYPING)}
